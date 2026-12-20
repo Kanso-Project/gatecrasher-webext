@@ -1,6 +1,6 @@
 {
   "name": "gatecrasher-webext",
-  "version": "2.2.1",
+  "version": "2.2.2",
   "private": true,
   "description": "Firefox & Chrome Manifest V3 browser extension for syncing sessions to Kanso Gatecrasher Service.",
   "license": "MIT",

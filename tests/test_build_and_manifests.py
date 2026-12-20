@@ -41,12 +41,16 @@ def test_build_produces_valid_firefox_and_chrome_packages(tmp_path):
     # Chrome unpacked/CWS package must omit Firefox keys & custom update_url
     assert "browser_specific_settings" not in ch_manifest
     assert "update_url" not in ch_manifest
+    assert "theme_icons" not in ch_manifest["action"]
     assert ch_manifest["minimum_chrome_version"] == "109"
+
+    # Firefox includes native theme_icons for dark/light toolbar adaptation
+    assert len(ff_manifest["action"]["theme_icons"]) == 3
 
     # Optional self-hosted CRX staging includes Chrome update_url
     assert crx_manifest["update_url"].endswith("/updates.xml")
 
-    # Verify icons exist and are bundled in both ZIPs
+    # Verify transparent PNG icons exist and are bundled in both ZIPs
     for zip_key in ("firefox_zip", "chrome_zip"):
         zpath = outputs[zip_key]
         assert zpath.is_file()
@@ -55,6 +59,9 @@ def test_build_produces_valid_firefox_and_chrome_packages(tmp_path):
             assert {"manifest.json", "popup.html", "popup.js"}.issubset(names)
             for size in (16, 32, 48, 96, 128):
                 assert f"icons/icon-{size}.png" in names
+            for size in (16, 32, 48):
+                assert f"icons/icon-light-{size}.png" in names
+                assert f"icons/icon-dark-{size}.png" in names
 
 
 def test_updates_json_and_updates_xml_generation(tmp_path):
