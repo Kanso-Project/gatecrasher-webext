@@ -66,10 +66,10 @@ jobs:
 
       - name: Build Firefox & Chrome extension packages
         env:
-          HAS_CHROME_KEY: ${{ secrets.CHROME_CRX_PRIVATE_KEY != '' }}
+          CHROME_CRX_PRIVATE_KEY: ${{ secrets.CHROME_CRX_PRIVATE_KEY }}
         run: |
           set -euo pipefail
-          if [[ "$HAS_CHROME_KEY" == "true" ]]; then
+          if [[ -n "${CHROME_CRX_PRIVATE_KEY}" ]]; then
             python3 scripts/build.py \
               --chrome-update-url "https://raw.githubusercontent.com/${{ github.repository }}/main/updates.xml"
           else
@@ -110,11 +110,14 @@ jobs:
           echo "Signed Firefox XPI: ${OUT_XPI}"
 
       - name: Sign Chrome CRX3 package (optional when CHROME_CRX_PRIVATE_KEY secret is set)
-        if: ${{ secrets.CHROME_CRX_PRIVATE_KEY != '' }}
         env:
           CHROME_CRX_PRIVATE_KEY: ${{ secrets.CHROME_CRX_PRIVATE_KEY }}
         run: |
           set -euo pipefail
+          if [[ -z "${CHROME_CRX_PRIVATE_KEY}" ]]; then
+            echo "Skipping optional Chrome CRX3 signing (CHROME_CRX_PRIVATE_KEY secret not set)."
+            exit 0
+          fi
           KEY_PATH="${RUNNER_TEMP}/chrome-key.pem"
           PUB_DER="${RUNNER_TEMP}/chrome-pub.der"
           trap 'rm -f "${KEY_PATH}" "${PUB_DER}"' EXIT
