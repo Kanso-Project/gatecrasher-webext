@@ -19,17 +19,17 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v6
         with:
           fetch-depth: 0
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.12"
 
       - name: Set up Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: "22"
 
@@ -39,11 +39,14 @@ jobs:
       - name: Resolve version and validate tag
         id: meta
         shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
         run: |
           set -euo pipefail
           MANIFEST_VER="$(python3 -c 'import json; print(json.load(open("src/manifest.base.json"))["version"])')"
-          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
-            TAG="${{ inputs.tag }}"
+          if [[ "${EVENT_NAME}" == "workflow_dispatch" ]]; then
+            TAG="${INPUT_TAG}"
             if [[ -z "$TAG" ]]; then
               TAG="v${MANIFEST_VER}"
             fi
@@ -67,16 +70,18 @@ jobs:
       - name: Build Firefox & Chrome extension packages
         env:
           CHROME_CRX_PRIVATE_KEY: ${{ secrets.CHROME_CRX_PRIVATE_KEY }}
+          GH_REPO: ${{ github.repository }}
+          REL_VERSION: ${{ steps.meta.outputs.version }}
         run: |
           set -euo pipefail
           if [[ -n "${CHROME_CRX_PRIVATE_KEY}" ]]; then
             python3 scripts/build.py \
-              --chrome-update-url "https://raw.githubusercontent.com/${{ github.repository }}/main/updates.xml"
+              --chrome-update-url "https://raw.githubusercontent.com/${GH_REPO}/main/updates.xml"
           else
             python3 scripts/build.py
           fi
           mkdir -p dist/release
-          cp "dist/gatecrasher-webext-${{ steps.meta.outputs.version }}-chrome.zip" dist/release/
+          cp "dist/gatecrasher-webext-${REL_VERSION}-chrome.zip" dist/release/
 
       - name: Lint Firefox package before AMO submission
         run: npx --yes web-ext@latest lint --self-hosted --source-dir dist/firefox --warnings-as-errors
@@ -85,6 +90,7 @@ jobs:
         env:
           AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
           AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+          REL_VERSION: ${{ steps.meta.outputs.version }}
         run: |
           set -euo pipefail
           if [[ -z "${AMO_JWT_ISSUER}" || -z "${AMO_JWT_SECRET}" ]]; then
@@ -92,14 +98,14 @@ jobs:
             exit 1
           fi
           ADDON_ID="$(python3 -c 'import json; print(json.load(open("src/manifest.firefox.json"))["browser_specific_settings"]["gecko"]["id"])')"
-          OUT_XPI="dist/release/gatecrasher-webext-${{ steps.meta.outputs.version }}-firefox.xpi"
+          OUT_XPI="dist/release/gatecrasher-webext-${REL_VERSION}-firefox.xpi"
           mkdir -p dist/signed-firefox
 
           # Resumable check: if this version was already submitted to AMO, poll/download its signed .xpi directly
           set +e
           python3 scripts/amo_fetch_signed.py \
             --addon-id "${ADDON_ID}" \
-            --version "${{ steps.meta.outputs.version }}" \
+            --version "${REL_VERSION}" \
             --output "${OUT_XPI}" \
             --wait-seconds 900
           FETCH_RC=$?
@@ -130,6 +136,9 @@ jobs:
       - name: Sign Chrome CRX3 package (optional when CHROME_CRX_PRIVATE_KEY secret is set)
         env:
           CHROME_CRX_PRIVATE_KEY: ${{ secrets.CHROME_CRX_PRIVATE_KEY }}
+          GH_REPO: ${{ github.repository }}
+          REL_VERSION: ${{ steps.meta.outputs.version }}
+          REL_TAG: ${{ steps.meta.outputs.tag }}
         run: |
           set -euo pipefail
           if [[ -z "${CHROME_CRX_PRIVATE_KEY}" ]]; then
@@ -143,27 +152,33 @@ jobs:
           printf '%s\n' "${CHROME_CRX_PRIVATE_KEY}" > "${KEY_PATH}"
           openssl pkey -in "${KEY_PATH}" -pubout -outform DER -out "${PUB_DER}"
 
-          OUT_CRX="dist/release/gatecrasher-webext-${{ steps.meta.outputs.version }}-chrome.crx"
+          OUT_CRX="dist/release/gatecrasher-webext-${REL_VERSION}-chrome.crx"
           npx --yes crx3@latest dist/chrome-crx -p "${KEY_PATH}" -o "${OUT_CRX}"
           python3 scripts/update_manifest.py chrome \
-            --version "${{ steps.meta.outputs.version }}" \
-            --tag "${{ steps.meta.outputs.tag }}" \
-            --repo "${{ github.repository }}" \
+            --version "${REL_VERSION}" \
+            --tag "${REL_TAG}" \
+            --repo "${GH_REPO}" \
             --pubkey-der "${PUB_DER}" \
-            --crx-name "gatecrasher-webext-${{ steps.meta.outputs.version }}-chrome.crx"
+            --crx-name "gatecrasher-webext-${REL_VERSION}-chrome.crx"
 
       - name: Update Firefox updates.json and generate SHA256SUMS
+        env:
+          GH_REPO: ${{ github.repository }}
+          REL_VERSION: ${{ steps.meta.outputs.version }}
+          REL_TAG: ${{ steps.meta.outputs.tag }}
         run: |
           set -euo pipefail
           python3 scripts/update_manifest.py firefox \
-            --version "${{ steps.meta.outputs.version }}" \
-            --tag "${{ steps.meta.outputs.tag }}" \
-            --repo "${{ github.repository }}" \
-            --xpi "dist/release/gatecrasher-webext-${{ steps.meta.outputs.version }}-firefox.xpi"
+            --version "${REL_VERSION}" \
+            --tag "${REL_TAG}" \
+            --repo "${GH_REPO}" \
+            --xpi "dist/release/gatecrasher-webext-${REL_VERSION}-firefox.xpi"
           (cd dist/release && sha256sum gatecrasher-webext-* > SHA256SUMS.txt)
           cat dist/release/SHA256SUMS.txt
 
       - name: Commit updated updates.json / updates.xml back to main
+        env:
+          REL_TAG: ${{ steps.meta.outputs.tag }}
         run: |
           set -euo pipefail
           git config user.name "github-actions[bot]"
@@ -181,7 +196,7 @@ jobs:
             git add updates.xml
           fi
           if ! git diff --cached --quiet; then
-            git commit -m "chore(release): update self-hosted manifest for ${{ steps.meta.outputs.tag }} [skip ci]"
+            git commit -m "chore(release): update self-hosted manifest for ${REL_TAG} [skip ci]"
             git push origin main
           fi
 
