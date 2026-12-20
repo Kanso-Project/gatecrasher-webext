@@ -15,9 +15,8 @@ Distributed **exclusively via GitHub Releases** using this repository as the sel
 4. In Firefox **Add-ons -> Kanso Gatecrasher Session Sync -> Permissions**, allow access for sites you want to sync (or approve the prompt on first click).
 
 ### Chrome / Edge / Brave / Chromium
-1. Download `gatecrasher-webext-<version>-chrome.zip` from [**GitHub Releases**](https://github.com/Kanso-Project/gatecrasher-webext/releases/latest) and extract it.
-2. Open `chrome://extensions` (or `edge://extensions`), enable **Developer mode**, click **Load unpacked**, and select the extracted folder.
-3. *(Optional self-hosted CRX3 auto-updates)* If a signed `gatecrasher-webext-<version>-chrome.crx` is attached to the release, Chromium enterprise/self-hosted setups can reference [`updates.xml`](https://raw.githubusercontent.com/Kanso-Project/gatecrasher-webext/main/updates.xml).
+1. **Unpacked install:** Download `gatecrasher-webext-<version>-chrome.zip` from [**GitHub Releases**](https://github.com/Kanso-Project/gatecrasher-webext/releases/latest), extract it, open `chrome://extensions` (or `edge://extensions`), enable **Developer mode**, click **Load unpacked**, and select the extracted folder containing `manifest.json`.
+2. **Signed CRX3 & Self-Hosted Auto-Updates (`updates.xml`):** Every GitHub Release also publishes a persistently signed `gatecrasher-webext-<version>-chrome.crx` (Extension ID: `koeboceeengeeimjgknaklflaeilgfgi`) with its auto-update feed hosted at [`updates.xml`](https://raw.githubusercontent.com/Kanso-Project/gatecrasher-webext/main/updates.xml).
 
 ---
 
