@@ -91,23 +91,41 @@ jobs:
             echo "::error::Missing AMO_JWT_ISSUER or AMO_JWT_SECRET repository secrets. Create credentials at https://addons.mozilla.org/developers/addon/api/key/ and add them under Settings -> Secrets and variables -> Actions."
             exit 1
           fi
-          mkdir -p dist/signed-firefox
-          npx --yes web-ext@latest sign \
-            --channel=unlisted \
-            --source-dir=dist/firefox \
-            --artifacts-dir=dist/signed-firefox \
-            --api-key="${AMO_JWT_ISSUER}" \
-            --api-secret="${AMO_JWT_SECRET}" \
-            --approval-timeout=300000
-
-          SIGNED_XPI="$(find dist/signed-firefox -maxdepth 1 -name '*.xpi' | head -n 1)"
-          if [[ -z "${SIGNED_XPI}" || ! -f "${SIGNED_XPI}" ]]; then
-            echo "::error::AMO signing did not produce a .xpi file in dist/signed-firefox/"
-            exit 1
-          fi
+          ADDON_ID="$(python3 -c 'import json; print(json.load(open("src/manifest.firefox.json"))["browser_specific_settings"]["gecko"]["id"])')"
           OUT_XPI="dist/release/gatecrasher-webext-${{ steps.meta.outputs.version }}-firefox.xpi"
-          cp "${SIGNED_XPI}" "${OUT_XPI}"
-          echo "Signed Firefox XPI: ${OUT_XPI}"
+          mkdir -p dist/signed-firefox
+
+          # Resumable check: if this version was already submitted to AMO, poll/download its signed .xpi directly
+          set +e
+          python3 scripts/amo_fetch_signed.py \
+            --addon-id "${ADDON_ID}" \
+            --version "${{ steps.meta.outputs.version }}" \
+            --output "${OUT_XPI}" \
+            --wait-seconds 900
+          FETCH_RC=$?
+          set -e
+
+          if [[ "${FETCH_RC}" -eq 0 ]]; then
+            echo "Downloaded already-submitted signed Firefox XPI: ${OUT_XPI}"
+          elif [[ "${FETCH_RC}" -eq 2 ]]; then
+            npx --yes web-ext@latest sign \
+              --channel=unlisted \
+              --source-dir=dist/firefox \
+              --artifacts-dir=dist/signed-firefox \
+              --api-key="${AMO_JWT_ISSUER}" \
+              --api-secret="${AMO_JWT_SECRET}" \
+              --approval-timeout=900000
+
+            SIGNED_XPI="$(find dist/signed-firefox -maxdepth 1 -name '*.xpi' | head -n 1)"
+            if [[ -z "${SIGNED_XPI}" || ! -f "${SIGNED_XPI}" ]]; then
+              echo "::error::AMO signing did not produce a .xpi file in dist/signed-firefox/"
+              exit 1
+            fi
+            cp "${SIGNED_XPI}" "${OUT_XPI}"
+            echo "Signed Firefox XPI: ${OUT_XPI}"
+          else
+            exit "${FETCH_RC}"
+          fi
 
       - name: Sign Chrome CRX3 package (optional when CHROME_CRX_PRIVATE_KEY secret is set)
         env:
