@@ -14,6 +14,19 @@
               "strict_min_version": "142.0"
             }
           }
+        },
+        {
+          "version": "2.2.1",
+          "update_link": "https://github.com/Kanso-Project/gatecrasher-webext/releases/download/v2.2.1/gatecrasher-webext-2.2.1-firefox.xpi",
+          "update_hash": "sha256:bb84d6d1583851833a4e17c11eb9276f718c1ce80266e191d9895218705567c4",
+          "applications": {
+            "gecko": {
+              "strict_min_version": "140.0"
+            },
+            "gecko_android": {
+              "strict_min_version": "142.0"
+            }
+          }
         }
       ]
     }
