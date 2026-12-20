@@ -1,0 +1,16 @@
+{
+  "name": "gatecrasher-webext",
+  "version": "2.2.0",
+  "private": true,
+  "description": "Firefox & Chrome Manifest V3 browser extension for syncing sessions to Kanso Gatecrasher Service.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Kanso-Project/gatecrasher-webext.git"
+  },
+  "scripts": {
+    "build": "python3 scripts/build.py",
+    "test": "python3 -m pytest tests",
+    "lint:firefox": "npx --yes web-ext lint --self-hosted --source-dir dist/firefox --warnings-as-errors"
+  }
+}

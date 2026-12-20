@@ -1,0 +1,182 @@
+name: Sign & Release WebExtension
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag to sign and publish (e.g. v2.2.0; defaults to v<manifest.version>)"
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  sign-and-release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install pytest
+        run: python3 -m pip install --upgrade pytest
+
+      - name: Resolve version and validate tag
+        id: meta
+        shell: bash
+        run: |
+          set -euo pipefail
+          MANIFEST_VER="$(python3 -c 'import json; print(json.load(open("src/manifest.base.json"))["version"])')"
+          if [[ "${{ github.event_name }}" == "workflow_dispatch" ]]; then
+            TAG="${{ inputs.tag }}"
+            if [[ -z "$TAG" ]]; then
+              TAG="v${MANIFEST_VER}"
+            fi
+          else
+            TAG="${GITHUB_REF_NAME}"
+          fi
+          TAG_VER="${TAG#v}"
+          if [[ "$TAG_VER" != "$MANIFEST_VER" ]]; then
+            echo "::error::Tag ${TAG} does not match src/manifest.base.json version ${MANIFEST_VER}"
+            exit 1
+          fi
+          echo "version=${MANIFEST_VER}" >> "$GITHUB_OUTPUT"
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "Release target: ${TAG} (version ${MANIFEST_VER})"
+
+      - name: Validate JS syntax & run tests
+        run: |
+          node --check src/popup.js
+          python3 -m pytest -v tests
+
+      - name: Build Firefox & Chrome extension packages
+        env:
+          HAS_CHROME_KEY: ${{ secrets.CHROME_CRX_PRIVATE_KEY != '' }}
+        run: |
+          set -euo pipefail
+          if [[ "$HAS_CHROME_KEY" == "true" ]]; then
+            python3 scripts/build.py \
+              --chrome-update-url "https://raw.githubusercontent.com/${{ github.repository }}/main/updates.xml"
+          else
+            python3 scripts/build.py
+          fi
+          mkdir -p dist/release
+          cp "dist/gatecrasher-webext-${{ steps.meta.outputs.version }}-chrome.zip" dist/release/
+
+      - name: Lint Firefox package before AMO submission
+        run: npx --yes web-ext@latest lint --self-hosted --source-dir dist/firefox --warnings-as-errors
+
+      - name: Sign Firefox extension via Mozilla AMO (self-hosted unlisted channel)
+        env:
+          AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
+          AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
+        run: |
+          set -euo pipefail
+          if [[ -z "${AMO_JWT_ISSUER}" || -z "${AMO_JWT_SECRET}" ]]; then
+            echo "::error::Missing AMO_JWT_ISSUER or AMO_JWT_SECRET repository secrets. Create credentials at https://addons.mozilla.org/developers/addon/api/key/ and add them under Settings -> Secrets and variables -> Actions."
+            exit 1
+          fi
+          mkdir -p dist/signed-firefox
+          npx --yes web-ext@latest sign \
+            --channel=unlisted \
+            --source-dir=dist/firefox \
+            --artifacts-dir=dist/signed-firefox \
+            --api-key="${AMO_JWT_ISSUER}" \
+            --api-secret="${AMO_JWT_SECRET}" \
+            --approval-timeout=300000
+
+          SIGNED_XPI="$(find dist/signed-firefox -maxdepth 1 -name '*.xpi' | head -n 1)"
+          if [[ -z "${SIGNED_XPI}" || ! -f "${SIGNED_XPI}" ]]; then
+            echo "::error::AMO signing did not produce a .xpi file in dist/signed-firefox/"
+            exit 1
+          fi
+          OUT_XPI="dist/release/gatecrasher-webext-${{ steps.meta.outputs.version }}-firefox.xpi"
+          cp "${SIGNED_XPI}" "${OUT_XPI}"
+          echo "Signed Firefox XPI: ${OUT_XPI}"
+
+      - name: Sign Chrome CRX3 package (optional when CHROME_CRX_PRIVATE_KEY secret is set)
+        if: ${{ secrets.CHROME_CRX_PRIVATE_KEY != '' }}
+        env:
+          CHROME_CRX_PRIVATE_KEY: ${{ secrets.CHROME_CRX_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          KEY_PATH="${RUNNER_TEMP}/chrome-key.pem"
+          PUB_DER="${RUNNER_TEMP}/chrome-pub.der"
+          trap 'rm -f "${KEY_PATH}" "${PUB_DER}"' EXIT
+          umask 077
+          printf '%s\n' "${CHROME_CRX_PRIVATE_KEY}" > "${KEY_PATH}"
+          openssl pkey -in "${KEY_PATH}" -pubout -outform DER -out "${PUB_DER}"
+
+          OUT_CRX="dist/release/gatecrasher-webext-${{ steps.meta.outputs.version }}-chrome.crx"
+          npx --yes crx3@latest dist/chrome-crx -p "${KEY_PATH}" -o "${OUT_CRX}"
+          python3 scripts/update_manifest.py chrome \
+            --version "${{ steps.meta.outputs.version }}" \
+            --tag "${{ steps.meta.outputs.tag }}" \
+            --repo "${{ github.repository }}" \
+            --pubkey-der "${PUB_DER}" \
+            --crx-name "gatecrasher-webext-${{ steps.meta.outputs.version }}-chrome.crx"
+
+      - name: Update Firefox updates.json and generate SHA256SUMS
+        run: |
+          set -euo pipefail
+          python3 scripts/update_manifest.py firefox \
+            --version "${{ steps.meta.outputs.version }}" \
+            --tag "${{ steps.meta.outputs.tag }}" \
+            --repo "${{ github.repository }}" \
+            --xpi "dist/release/gatecrasher-webext-${{ steps.meta.outputs.version }}-firefox.xpi"
+          (cd dist/release && sha256sum gatecrasher-webext-* > SHA256SUMS.txt)
+          cat dist/release/SHA256SUMS.txt
+
+      - name: Commit updated updates.json / updates.xml back to main
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch origin main
+          cp updates.json "${RUNNER_TEMP}/updates.json"
+          if [[ -f updates.xml ]]; then
+            cp updates.xml "${RUNNER_TEMP}/updates.xml"
+          fi
+          git checkout -B main origin/main
+          cp "${RUNNER_TEMP}/updates.json" updates.json
+          git add updates.json
+          if [[ -f "${RUNNER_TEMP}/updates.xml" ]]; then
+            cp "${RUNNER_TEMP}/updates.xml" updates.xml
+            git add updates.xml
+          fi
+          if ! git diff --cached --quiet; then
+            git commit -m "chore(release): update self-hosted manifest for ${{ steps.meta.outputs.tag }} [skip ci]"
+            git push origin main
+          fi
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.meta.outputs.tag }}
+          name: "Kanso Gatecrasher Session Sync ${{ steps.meta.outputs.tag }}"
+          generate_release_notes: true
+          files: |
+            dist/release/gatecrasher-webext-*-firefox.xpi
+            dist/release/gatecrasher-webext-*-chrome.zip
+            dist/release/gatecrasher-webext-*-chrome.crx
+            dist/release/SHA256SUMS.txt
+          body: |
+            ### Installation
+
+            - **Firefox (Desktop & Android, Auto-Updating via GitHub):** Download and open `gatecrasher-webext-${{ steps.meta.outputs.version }}-firefox.xpi` (signed via Mozilla AMO unlisted channel; auto-updates from `updates.json` in this repository).
+            - **Chrome / Edge / Brave / Chromium:** Download and unzip `gatecrasher-webext-${{ steps.meta.outputs.version }}-chrome.zip`, then load via `chrome://extensions` → **Developer mode** → **Load unpacked** (or install `.crx` when signed CRX3 is attached).

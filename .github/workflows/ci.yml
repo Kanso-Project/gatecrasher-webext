@@ -1,0 +1,50 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  validate-and-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Install pytest
+        run: python3 -m pip install --upgrade pytest
+
+      - name: Check JS syntax
+        run: node --check src/popup.js
+
+      - name: Run build & manifest test suite
+        run: python3 -m pytest -v tests
+
+      - name: Build Firefox & Chrome packages
+        run: python3 scripts/build.py
+
+      - name: Lint Firefox WebExtension with Mozilla web-ext
+        run: npx --yes web-ext@latest lint --self-hosted --source-dir dist/firefox --warnings-as-errors
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: gatecrasher-webext-ci-builds
+          path: |
+            dist/gatecrasher-webext-*-chrome.zip
+            dist/gatecrasher-webext-*-firefox-unsigned.zip

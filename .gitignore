@@ -1,0 +1,12 @@
+dist/
+web-ext-artifacts/
+node_modules/
+__pycache__/
+.pytest_cache/
+*.pyc
+*.pem
+*.crx
+*.xpi
+*.zip
+AGENTS.local.md
+.DS_Store
