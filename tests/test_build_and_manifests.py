@@ -62,6 +62,12 @@ def test_build_produces_valid_firefox_and_chrome_packages(tmp_path):
             for size in (16, 32, 48):
                 assert f"icons/icon-light-{size}.png" in names
                 assert f"icons/icon-dark-{size}.png" in names
+            popup_html = zf.read("popup.html").decode("utf-8")
+            popup_js = zf.read("popup.js").decode("utf-8")
+            assert 'id="webui-btn"' in popup_html
+            assert "Open Web UI" in popup_html
+            assert "updateWebUiVisibility" in popup_js
+            assert '"/ui"' in popup_js
 
 
 def test_updates_json_and_updates_xml_generation(tmp_path):

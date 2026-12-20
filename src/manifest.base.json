@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Kanso Gatecrasher Session Sync",
-  "version": "2.2.2",
+  "version": "2.2.3",
   "description": "One-click browser session sync (HttpOnly cookies, User-Agent & Client Hints) to Kanso Gatecrasher Service.",
   "homepage_url": "https://github.com/Kanso-Project/gatecrasher-webext",
   "icons": {

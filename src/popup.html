@@ -11,6 +11,7 @@
   .row { display: flex; gap: 6px; margin-top: 6px; }
   button { flex: 1; padding: 8px; border: 0; border-radius: 5px; background: #238636; color: #fff; font-weight: 600; cursor: pointer; }
   button.secondary { background: #30363d; }
+  .hidden { display: none; }
   #status { margin-top: 8px; font-size: 0.8rem; color: #79c0ff; white-space: pre-wrap; word-break: break-word; }
   #status.err { color: #ff7b72; }
   .hint { margin-top: 6px; font-size: 0.72rem; color: #8b949e; }
@@ -27,6 +28,9 @@
   <div class="row">
     <button id="sync-btn" type="button">Sync Active Tab</button>
     <button id="test-btn" type="button" class="secondary">Test Service</button>
+  </div>
+  <div id="webui-row" class="row hidden">
+    <button id="webui-btn" type="button" class="secondary">Open Web UI</button>
   </div>
   <div id="status"></div>
   <div class="hint">For LAN sync from another device, set Kodi Gatecrasher Bind Address to 0.0.0.0.</div>

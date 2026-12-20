@@ -230,6 +230,33 @@
     );
   }
 
+  function openNewTab(url) {
+    try {
+      if (ext.tabs && typeof ext.tabs.create === "function") {
+        const res = ext.tabs.create({ url });
+        if (res && typeof res.catch === "function") {
+          res.catch(() => window.open(url, "_blank", "noopener"));
+        }
+        return;
+      }
+    } catch (_) {
+      // Fallback below
+    }
+    window.open(url, "_blank", "noopener");
+  }
+
+  function hasValidEndpoint(rawEndpoint) {
+    const trimmed = (rawEndpoint || "").trim();
+    if (!trimmed) return false;
+    try {
+      const cfg = normalizeEndpointAndToken(trimmed, "");
+      const parsed = new URL(cfg.endpoint);
+      return Boolean(parsed.hostname && (parsed.port || parsed.hostname.includes(".") || parsed.hostname === "localhost"));
+    } catch (_) {
+      return false;
+    }
+  }
+
   document.addEventListener("DOMContentLoaded", async () => {
     const [saved, initialTabs] = await Promise.all([
       storageGet(["gc_endpoint", "gc_token"]),
@@ -237,8 +264,47 @@
     ]);
     let cachedTab = (initialTabs && initialTabs[0]) || null;
 
-    if (saved.gc_endpoint) document.getElementById("endpoint").value = saved.gc_endpoint;
-    if (saved.gc_token) document.getElementById("token").value = saved.gc_token;
+    const endpointInput = document.getElementById("endpoint");
+    const tokenInput = document.getElementById("token");
+    const webuiRow = document.getElementById("webui-row");
+    const webuiBtn = document.getElementById("webui-btn");
+
+    function updateWebUiVisibility() {
+      if (!webuiRow) return;
+      if (hasValidEndpoint(endpointInput.value)) {
+        webuiRow.classList.remove("hidden");
+      } else {
+        webuiRow.classList.add("hidden");
+      }
+    }
+
+    if (saved.gc_endpoint) endpointInput.value = saved.gc_endpoint;
+    if (saved.gc_token) tokenInput.value = saved.gc_token;
+    updateWebUiVisibility();
+
+    endpointInput.addEventListener("input", updateWebUiVisibility);
+    endpointInput.addEventListener("change", updateWebUiVisibility);
+
+    if (webuiBtn) {
+      webuiBtn.addEventListener("click", async () => {
+        let cfg;
+        try {
+          cfg = normalizeEndpointAndToken(endpointInput.value, tokenInput.value);
+        } catch (e) {
+          setStatus(e.message, true);
+          return;
+        }
+        endpointInput.value = cfg.endpoint;
+        tokenInput.value = cfg.token;
+        updateWebUiVisibility();
+        await storageSet({ gc_endpoint: cfg.endpoint, gc_token: cfg.token });
+
+        const uiUrl = cfg.token
+          ? cfg.endpoint + "/ui?token=" + encodeURIComponent(cfg.token)
+          : cfg.endpoint + "/ui";
+        openNewTab(uiUrl);
+      });
+    }
 
     document.getElementById("test-btn").addEventListener("click", async () => {
       let cfg;
@@ -257,6 +323,7 @@
 
       document.getElementById("endpoint").value = cfg.endpoint;
       document.getElementById("token").value = cfg.token;
+      updateWebUiVisibility();
 
       const perm = await permPromise;
       await storageSet({ gc_endpoint: cfg.endpoint, gc_token: cfg.token });
@@ -318,6 +385,7 @@
 
       document.getElementById("endpoint").value = cfg.endpoint;
       document.getElementById("token").value = cfg.token;
+      updateWebUiVisibility();
 
       const [perm, tabs] = await Promise.all([
         permPromise,
