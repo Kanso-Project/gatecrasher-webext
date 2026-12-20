@@ -1,7 +1,21 @@
 {
   "addons": {
     "gatecrasher-sync@kanso-project.github.io": {
-      "updates": []
+      "updates": [
+        {
+          "version": "2.2.0",
+          "update_link": "https://github.com/Kanso-Project/gatecrasher-webext/releases/download/v2.2.0/gatecrasher-webext-2.2.0-firefox.xpi",
+          "update_hash": "sha256:407614e8ea519d305b08b11846cc605ccb359b802d857cb566f9962e257fe767",
+          "applications": {
+            "gecko": {
+              "strict_min_version": "140.0"
+            },
+            "gecko_android": {
+              "strict_min_version": "142.0"
+            }
+          }
+        }
+      ]
     }
   }
 }
